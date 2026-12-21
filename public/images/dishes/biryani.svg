@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#F7ECD9"/>
+      <stop offset="100%" stop-color="#E2C391"/>
+    </radialGradient>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="120" cy="120" r="82" fill="#FFFDFA" opacity="0.88"/>
+  <circle cx="120" cy="120" r="76" fill="none" stroke="#1B4332" stroke-width="1.5" opacity="0.28"/>
+  
+        <ellipse cx="120" cy="122" rx="58" ry="44" fill="#F9F4E8"/>
+        <ellipse cx="120" cy="116" rx="46" ry="30" fill="#E7C26E" opacity="0.6"/>
+        <circle cx="102" cy="110" r="5" fill="#B84A39"/>
+        <circle cx="136" cy="124" r="5" fill="#2D6A4F"/>
+        <circle cx="126" cy="100" r="4" fill="#8E622A"/>
+        <path d="M84 128 Q120 144 156 128" stroke="#B07D3B" stroke-width="3" fill="none"/>
+  <text x="120" y="218" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="600" fill="#1B4332">Subz Biryani</text>
+</svg>

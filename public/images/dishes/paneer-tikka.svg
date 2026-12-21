@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#F7E7D5"/>
+      <stop offset="100%" stop-color="#E4B88E"/>
+    </radialGradient>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="120" cy="120" r="82" fill="#FFFDFA" opacity="0.88"/>
+  <circle cx="120" cy="120" r="76" fill="none" stroke="#1B4332" stroke-width="1.5" opacity="0.28"/>
+  
+        <line x1="58" y1="158" x2="182" y2="82" stroke="#5C4033" stroke-width="4" stroke-linecap="round"/>
+        <rect x="78" y="114" width="32" height="32" rx="8" fill="#B84A39" transform="rotate(-31 94 130)"/>
+        <rect x="108" y="96" width="32" height="32" rx="8" fill="#E07A3F" transform="rotate(-31 124 112)"/>
+        <rect x="138" y="78" width="28" height="28" rx="8" fill="#4E7A5B" transform="rotate(-31 152 92)"/>
+        <circle cx="88" cy="148" r="6" fill="#2D6A4F"/>
+        <circle cx="160" cy="142" r="5" fill="#FBF2E1" opacity="0.8"/>
+  <text x="120" y="218" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="600" fill="#1B4332">Paneer Tikka</text>
+</svg>

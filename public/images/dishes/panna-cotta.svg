@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#FAF3EC"/>
+      <stop offset="100%" stop-color="#E6CFC4"/>
+    </radialGradient>
+  </defs>
+  <rect width="240" height="240" fill="url(#bg)"/>
+  <circle cx="120" cy="120" r="82" fill="#FFFDFA" opacity="0.88"/>
+  <circle cx="120" cy="120" r="76" fill="none" stroke="#1B4332" stroke-width="1.5" opacity="0.28"/>
+  
+        <path d="M84 146 L94 98 C96 90 144 90 146 98 L156 146 Z" fill="#FFFDF8" stroke="#E8E0D2" stroke-width="2"/>
+        <ellipse cx="120" cy="96" rx="26" ry="9" fill="#B84A39"/>
+        <circle cx="112" cy="92" r="6" fill="#8A2C22"/>
+        <circle cx="128" cy="94" r="5" fill="#9E2A47"/>
+        <path d="M120 82 Q132 76 134 86 Q124 88 120 82Z" fill="#2D6A4F"/>
+  <text x="120" y="218" text-anchor="middle" font-family="Georgia, serif" font-size="13" font-weight="600" fill="#1B4332">Panna Cotta</text>
+</svg>
