@@ -6,10 +6,11 @@ import {
   createToken,
   normalizePhone,
 } from '@/lib/auth';
+import { verifyOtpHash } from '@/lib/otp';
 
 const schema = z.object({
   phone: z.string().min(6),
-  otp: z.string().length(6, 'Enter the 6-digit OTP'),
+  otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit OTP'),
   name: z.string().trim().min(1).max(60).optional(),
 });
 
@@ -25,7 +26,6 @@ export async function POST(req: NextRequest) {
     }
 
     const phone = normalizePhone(parsed.data.phone);
-    const demoOtp = process.env.DEMO_OTP || '123456';
 
     const otpRecord = await prisma.otpCode.findFirst({
       where: {
@@ -36,23 +36,26 @@ export async function POST(req: NextRequest) {
       orderBy: { createdAt: 'desc' },
     });
 
-    const valid =
-      parsed.data.otp === demoOtp ||
-      (otpRecord !== null && otpRecord.code === parsed.data.otp);
-
-    if (!valid) {
+    if (!otpRecord) {
       return NextResponse.json(
-        { error: `Invalid OTP. Use demo OTP ${demoOtp} for localhost testing.` },
+        { error: 'OTP expired or not found. Please request a new OTP.' },
         { status: 401 }
       );
     }
 
-    if (otpRecord) {
-      await prisma.otpCode.update({
-        where: { id: otpRecord.id },
-        data: { consumed: true },
-      });
+    const valid = verifyOtpHash(phone, parsed.data.otp, otpRecord.code);
+    if (!valid) {
+      return NextResponse.json(
+        { error: 'Incorrect OTP. Please check your SMS and try again.' },
+        { status: 401 }
+      );
     }
+
+    // Mark OTP single-use consumed immediately
+    await prisma.otpCode.update({
+      where: { id: otpRecord.id },
+      data: { consumed: true },
+    });
 
     const fallbackName = parsed.data.name?.trim() || `Diner ${phone.slice(-4)}`;
 
@@ -69,6 +72,10 @@ export async function POST(req: NextRequest) {
       name: customer.name,
     });
 
+    const isHttps =
+      req.headers.get('x-forwarded-proto') === 'https' ||
+      req.nextUrl.protocol === 'https:';
+
     const res = NextResponse.json({
       success: true,
       token,
@@ -82,6 +89,7 @@ export async function POST(req: NextRequest) {
     res.cookies.set(CUSTOMER_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: isHttps,
       path: '/',
       maxAge: 60 * 60 * 24 * 7,
     });

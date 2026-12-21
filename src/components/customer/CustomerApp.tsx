@@ -97,7 +97,13 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
   const [otpInput, setOtpInput] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [demoOtpHint, setDemoOtpHint] = useState('123456');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   // Join table code state
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -278,8 +284,8 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
     [apiFetch, tableNumber, loadData, addToast]
   );
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -290,16 +296,17 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
       });
       const json = await res.json();
       if (!res.ok) {
+        if (json.retryAfter) setResendCooldown(Number(json.retryAfter));
         setAuthError(json.error || 'Could not send OTP');
         return;
       }
-      setDemoOtpHint(json.demoOtp || '123456');
       if (json.existingName && !nameInput) {
         setNameInput(json.existingName);
       }
       setOtpInput('');
       setLoginStep('otp');
-      addToast('info', `Demo OTP sent: ${json.demoOtp || '123456'}`);
+      setResendCooldown(Number(json.cooldownSeconds || 60));
+      addToast('success', `OTP sent via SMS to +91 ${phoneInput}`);
     } catch {
       setAuthError('Network error sending OTP');
     } finally {
@@ -767,30 +774,24 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
               </form>
             ) : (
               <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
-                <div className="rounded-xl border border-brass-200 bg-brass-100/80 px-3.5 py-2.5 text-center text-xs text-forest-900">
-                  Localhost Demo OTP:{' '}
-                  <button
-                    type="button"
-                    onClick={() => setOtpInput(demoOtpHint)}
-                    className="font-mono font-bold text-forest-800 underline"
-                  >
-                    {demoOtpHint}
-                  </button>{' '}
-                  (tap to fill)
-                </div>
+                <p className="rounded-xl border border-forest-200 bg-forest-50 px-3.5 py-2.5 text-center text-xs text-forest-800">
+                  A 6-digit verification code has been sent via SMS to{' '}
+                  <strong>+91 {phoneInput}</strong>.
+                </p>
 
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600">
-                    Enter 6-Digit OTP sent to +91 {phoneInput}
+                    Enter 6-Digit OTP
                   </label>
                   <input
                     type="text"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     required
                     value={otpInput}
                     onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    placeholder="123456"
+                    placeholder="••••••"
                     className="input-field text-center font-mono text-xl tracking-[0.4em]"
                   />
                 </div>
@@ -817,16 +818,27 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
                 <button type="submit" disabled={authBusy || otpInput.length !== 6} className="btn-primary w-full py-3">
                   {authBusy ? 'Verifying…' : 'Verify & Continue'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginStep('phone');
-                    setAuthError(null);
-                  }}
-                  className="btn-secondary w-full py-2.5 text-xs"
-                >
-                  Change Phone Number
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={authBusy || resendCooldown > 0}
+                    onClick={() => handleSendOtp()}
+                    className="btn-secondary py-2.5 text-xs"
+                  >
+                    {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLoginStep('phone');
+                      setAuthError(null);
+                      setResendCooldown(0);
+                    }}
+                    className="btn-secondary py-2.5 text-xs"
+                  >
+                    Change Number
+                  </button>
+                </div>
               </form>
             )}
 

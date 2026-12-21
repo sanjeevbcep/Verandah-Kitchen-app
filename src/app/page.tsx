@@ -129,7 +129,7 @@ export default function HomePage() {
               icon: Smartphone,
               title: 'Customer App',
               desc: 'Mobile-first QR menu, OTP login, shared table & individual cart.',
-              badge: 'Demo OTP: 123456',
+              badge: 'SMS OTP Login',
             },
             {
               href: '/staff',
@@ -289,9 +289,7 @@ export default function HomePage() {
             </div>
             <ul className="mt-3 space-y-1.5 text-xs text-stone-700">
               <li>
-                <strong>Customer OTP:</strong>{' '}
-                <code className="rounded bg-cream-200 px-1.5 py-0.5 font-mono">123456</code> (any
-                10-digit phone)
+                <strong>Customer OTP:</strong> Sent via real SMS to any 10-digit Indian mobile number
               </li>
               <li>
                 <strong>Waiter / Staff:</strong>{' '}
