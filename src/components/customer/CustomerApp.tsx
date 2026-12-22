@@ -107,6 +107,8 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
 
   // Join table code state
   const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [guestNameInput, setGuestNameInput] = useState('');
+  const [useHostOtpLogin, setUseHostOtpLogin] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joinBusy, setJoinBusy] = useState(false);
 
@@ -365,6 +367,51 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
       setAuthError('Network error verifying OTP');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleJoinAsGuest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setJoinBusy(true);
+    setJoinError(null);
+    try {
+      const res = await fetch('/api/sessions/join-guest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tableNumber,
+          name: guestNameInput.trim(),
+          joinCode: joinCodeInput.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        if (json.requiresHostLogin) {
+          setUseHostOtpLogin(true);
+        }
+        setJoinError(json.error || 'Could not join table');
+        return;
+      }
+
+      const identity: SavedDinerIdentity = {
+        customerId: json.customer.id,
+        phone: json.customer.phone,
+        name: json.customer.name,
+        token: json.token,
+      };
+      persistIdentity(identity);
+      setAddingNewDiner(false);
+      setSwitchModalOpen(false);
+      setDismissedClosedBillId(null);
+      setGuestNameInput('');
+      setJoinCodeInput('');
+      setUseHostOtpLogin(false);
+      addToast('success', `Welcome ${identity.name}! Joined ${state?.table.label ?? `Table ${tableNumber}`}.`);
+      await loadData(json.token);
+    } catch {
+      setJoinError('Network error joining table');
+    } finally {
+      setJoinBusy(false);
     }
   };
 
@@ -688,8 +735,11 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
     );
   }
 
-  // Phone Login & Demo OTP Screen (also shown when adding a new diner via Switch Diner)
+  // Login Screen:
+  // - Table ACTIVE  -> default to instant Name + 4-digit Host code (NO OTP / ₹0 SMS cost!)
+  // - Table AVAILABLE -> Host signs in with Phone + real SMS OTP
   if (!state.customer || addingNewDiner) {
+    const showGuestJoin = state.table.status === 'ACTIVE' && !useHostOtpLogin;
     return (
       <div className="flex min-h-screen flex-col bg-cream-100">
         <header className="border-b border-cream-300 bg-cream-100 px-4 py-3.5">
@@ -714,20 +764,83 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
                 {state.restaurant.name}
               </p>
               <h1 className="mt-1 font-serif text-2xl font-semibold text-forest-900">
-                {addingNewDiner
+                {showGuestJoin
+                  ? `Join ${state.table.label}`
+                  : addingNewDiner
                   ? 'Sign In as Another Diner'
                   : state.table.status === 'ACTIVE'
-                  ? `Join ${state.table.label}`
+                  ? `Host Login · ${state.table.label}`
                   : `Welcome to ${state.table.label}`}
               </h1>
               <p className="mt-1.5 text-sm text-stone-500">
-                {state.table.status === 'ACTIVE'
-                  ? `${state.activeSession?.dinerCount ?? 1} diner(s) already at this table. Sign in to join with the 4-digit code.`
-                  : 'Sign in with your phone number to open this table as Table Host.'}
+                {showGuestJoin
+                  ? `${state.activeSession?.dinerCount ?? 1} diner(s) already at this table. Enter your name and the host's 4-digit code — no OTP required.`
+                  : state.table.status === 'ACTIVE'
+                  ? 'Sign in with your phone number and SMS OTP.'
+                  : 'First diner becomes Table Host and verifies once with SMS OTP.'}
               </p>
             </div>
 
-            {loginStep === 'phone' ? (
+            {showGuestJoin ? (
+              <form onSubmit={handleJoinAsGuest} className="mt-6 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600">
+                    Your Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    maxLength={60}
+                    value={guestNameInput}
+                    onChange={(e) => setGuestNameInput(e.target.value)}
+                    placeholder="e.g., Arjun"
+                    className="input-field"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600">
+                    4-Digit Table Code (from {state.activeSession?.hostName || 'Table Host'})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    required
+                    value={joinCodeInput}
+                    onChange={(e) => setJoinCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="••••"
+                    className="input-field py-3 text-center font-mono text-2xl font-bold tracking-[0.45em] text-forest-900"
+                  />
+                </div>
+
+                {joinError && (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs text-rose-700">
+                    {joinError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={joinBusy || guestNameInput.trim().length < 2 || joinCodeInput.length !== 4}
+                  className="btn-primary w-full py-3"
+                >
+                  {joinBusy ? 'Joining…' : 'Join Table & Order'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUseHostOtpLogin(true);
+                    setJoinError(null);
+                  }}
+                  className="w-full text-center text-xs font-medium text-forest-700 hover:underline"
+                >
+                  Are you the Host? Sign in with Phone &amp; OTP
+                </button>
+              </form>
+            ) : loginStep === 'phone' ? (
               <form onSubmit={handleSendOtp} className="mt-6 space-y-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-stone-600">
@@ -771,6 +884,18 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
                 <button type="submit" disabled={authBusy || phoneInput.length < 10} className="btn-primary w-full py-3">
                   {authBusy ? 'Sending OTP…' : 'Send OTP'}
                 </button>
+                {state.table.status === 'ACTIVE' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseHostOtpLogin(false);
+                      setAuthError(null);
+                    }}
+                    className="w-full text-center text-xs font-medium text-forest-700 hover:underline"
+                  >
+                    Join with Name &amp; 4-Digit Code instead (No OTP)
+                  </button>
+                )}
               </form>
             ) : (
               <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
@@ -865,7 +990,10 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
                       onClick={() => handleSwitchDiner(d)}
                       className="rounded-full border border-cream-300 bg-white px-3 py-1.5 text-xs font-medium text-forest-800 hover:border-forest-500 hover:bg-forest-50"
                     >
-                      {d.name} · {d.phone.slice(-4)}
+                      {d.name}
+                      {d.phone && !d.phone.startsWith('guest-') && !d.phone.startsWith('deleted-')
+                        ? ` · ${d.phone.slice(-4)}`
+                        : ' · Guest'}
                     </button>
                   ))}
                 </div>
@@ -916,6 +1044,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
           onAddNew={() => {
             setSwitchModalOpen(false);
             setAddingNewDiner(true);
+            setUseHostOtpLogin(false);
             setLoginStep('phone');
           }}
           onSignOut={handleSignOutCurrent}
@@ -990,6 +1119,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
           onAddNew={() => {
             setSwitchModalOpen(false);
             setAddingNewDiner(true);
+            setUseHostOtpLogin(false);
             setLoginStep('phone');
           }}
           onSignOut={handleSignOutCurrent}
@@ -1553,6 +1683,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
         onAddNew={() => {
           setSwitchModalOpen(false);
           setAddingNewDiner(true);
+          setUseHostOtpLogin(false);
           setLoginStep('phone');
         }}
         onSignOut={handleSignOutCurrent}
@@ -1611,7 +1742,11 @@ function SwitchDinerModal({
               >
                 <div>
                   <p className="font-semibold">{d.name}</p>
-                  <p className="text-xs text-stone-500">+91 {d.phone}</p>
+                  <p className="text-xs text-stone-500">
+                    {d.phone && !d.phone.startsWith('guest-') && !d.phone.startsWith('deleted-')
+                      ? `+91 ${d.phone}`
+                      : 'Table Guest (no OTP)'}
+                  </p>
                 </div>
                 {active && (
                   <span className="rounded-full bg-forest-700 px-2 py-0.5 text-[10px] font-semibold text-cream-50">

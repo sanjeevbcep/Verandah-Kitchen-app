@@ -289,7 +289,8 @@ export default function HomePage() {
             </div>
             <ul className="mt-3 space-y-1.5 text-xs text-stone-700">
               <li>
-                <strong>Customer OTP:</strong> Sent via real SMS to any 10-digit Indian mobile number
+                <strong>Customer Login:</strong> Host verifies once via SMS OTP; other diners join
+                free with just their name &amp; 4-digit table code
               </li>
               <li>
                 <strong>Waiter / Staff:</strong>{' '}
