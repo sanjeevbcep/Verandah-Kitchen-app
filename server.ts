@@ -4,6 +4,7 @@ import { parse } from 'url';
 import next from 'next';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RealtimeEvent } from './src/lib/ws-hub';
+import { runPrivacyCleanup } from './src/lib/privacy';
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = dev ? 'localhost' : '0.0.0.0';
@@ -115,5 +116,23 @@ app.prepare().then(() => {
   server.listen(port, () => {
     console.log(`> The Verandah Kitchen ready on http://${hostname}:${port}`);
     console.log(`> WebSocket endpoint ready on ws://${hostname}:${port}/ws`);
+
+    // Schedule automated privacy retention cleanup (runs once 15s after boot, then every 6h)
+    const runSweep = () => {
+      runPrivacyCleanup()
+        .then((res) => {
+          if (res.deletedOtpRows > 0 || res.anonymizedCustomers > 0) {
+            console.log(
+              `[privacy-cleanup] deleted ${res.deletedOtpRows} OTP row(s), anonymized ${res.anonymizedCustomers} inactive customer phone(s)`
+            );
+          }
+        })
+        .catch((err) => console.error('[privacy-cleanup] failed:', err));
+    };
+
+    const bootTimer = setTimeout(runSweep, 15_000);
+    bootTimer.unref?.();
+    const sweepInterval = setInterval(runSweep, 6 * 60 * 60 * 1000);
+    sweepInterval.unref?.();
   });
 });

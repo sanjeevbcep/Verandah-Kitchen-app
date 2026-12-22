@@ -71,6 +71,12 @@ export default function AdminDashboardPage() {
 
   const [qrTable, setQrTable] = useState<TableDTO | null>(null);
   const [historyFilter, setHistoryFilter] = useState('ALL');
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [lastCleanup, setLastCleanup] = useState<{
+    deletedOtpRows: number;
+    anonymizedCustomers: number;
+    executedAt: string;
+  } | null>(null);
 
   // Forms / modals
   const [profileForm, setProfileForm] = useState<RestaurantDTO | null>(null);
@@ -350,6 +356,29 @@ export default function AdminDashboardPage() {
     if (res.ok) {
       addToast('info', `${member.name} ${!member.isActive ? 'activated' : 'deactivated'}`);
       loadAll();
+    }
+  };
+
+  const handleRunPrivacyCleanup = async () => {
+    setCleanupBusy(true);
+    try {
+      const res = await fetch('/api/admin/privacy/cleanup', { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) {
+        addToast('error', json.error || 'Cleanup failed');
+      } else {
+        setLastCleanup({
+          deletedOtpRows: json.deletedOtpRows,
+          anonymizedCustomers: json.anonymizedCustomers,
+          executedAt: json.executedAt,
+        });
+        addToast(
+          'success',
+          `Cleanup complete: ${json.deletedOtpRows} OTP row(s) deleted, ${json.anonymizedCustomers} phone(s) anonymized.`
+        );
+      }
+    } finally {
+      setCleanupBusy(false);
     }
   };
 
@@ -1004,7 +1033,8 @@ export default function AdminDashboardPage() {
 
             {/* RESTAURANT PROFILE TAB */}
             {tab === 'profile' && profileForm && (
-              <form onSubmit={handleSaveProfile} className="card max-w-2xl space-y-4 p-6">
+              <div className="max-w-2xl space-y-6">
+              <form onSubmit={handleSaveProfile} className="card space-y-4 p-6">
                 <h2 className="font-serif text-2xl font-semibold text-forest-900">
                   Restaurant Profile
                 </h2>
@@ -1131,6 +1161,47 @@ export default function AdminDashboardPage() {
                   Save Restaurant Profile
                 </button>
               </form>
+
+              <section className="card space-y-3 p-6">
+                <h3 className="font-serif text-xl font-semibold text-forest-900">
+                  Data Retention &amp; Privacy
+                </h3>
+                <ul className="space-y-1.5 text-sm text-stone-600">
+                  <li>
+                    • Expired / consumed <strong>OTP codes</strong> are automatically deleted after{' '}
+                    <strong>24 hours</strong>.
+                  </li>
+                  <li>
+                    • Inactive <strong>customer phone numbers</strong> are anonymized after{' '}
+                    <strong>7 days</strong> while keeping bills, orders &amp; sales totals intact.
+                  </li>
+                  <li>
+                    • Customer login cookies &amp; tokens expire automatically after{' '}
+                    <strong>24 hours</strong>.
+                  </li>
+                </ul>
+                <p className="text-xs text-stone-500">
+                  Automated cleanup runs every 6 hours on the server.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={cleanupBusy}
+                    onClick={handleRunPrivacyCleanup}
+                    className="btn-secondary text-xs"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${cleanupBusy ? 'animate-spin' : ''}`} />
+                    {cleanupBusy ? 'Running Cleanup…' : 'Run Privacy Cleanup Now'}
+                  </button>
+                  {lastCleanup && (
+                    <span className="text-xs text-emerald-800">
+                      Last run: {lastCleanup.deletedOtpRows} OTP row(s) removed,{' '}
+                      {lastCleanup.anonymizedCustomers} phone(s) anonymized.
+                    </span>
+                  )}
+                </div>
+              </section>
+              </div>
             )}
           </>
         )}

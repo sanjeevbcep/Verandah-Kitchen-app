@@ -10,6 +10,7 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   sendOtpViaFast2Sms,
 } from '@/lib/otp';
+import { cleanupExpiredOtps } from '@/lib/privacy';
 
 const schema = z.object({
   phone: z.string().min(6, 'Please enter a valid phone number'),
@@ -45,6 +46,9 @@ export async function POST(req: NextRequest) {
     }
 
     const now = new Date();
+    // Opportunistically purge expired/consumed OTP rows older than 24h (non-blocking)
+    cleanupExpiredOtps(now).catch((err) => console.error('OTP cleanup error:', err));
+
     const cooldownCutoff = new Date(now.getTime() - OTP_RESEND_COOLDOWN_SECONDS * 1000);
     const hourCutoff = new Date(now.getTime() - 60 * 60 * 1000);
 

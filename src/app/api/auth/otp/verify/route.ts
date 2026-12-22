@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import {
   CUSTOMER_COOKIE_NAME,
+  CUSTOMER_SESSION_TTL_SECONDS,
   createToken,
   normalizePhone,
 } from '@/lib/auth';
@@ -65,12 +66,15 @@ export async function POST(req: NextRequest) {
       create: { phone, name: fallbackName },
     });
 
-    const token = createToken({
-      kind: 'customer',
-      customerId: customer.id,
-      phone: customer.phone,
-      name: customer.name,
-    });
+    const token = createToken(
+      {
+        kind: 'customer',
+        customerId: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+      },
+      CUSTOMER_SESSION_TTL_SECONDS
+    );
 
     const isHttps =
       req.headers.get('x-forwarded-proto') === 'https' ||
@@ -91,7 +95,7 @@ export async function POST(req: NextRequest) {
       sameSite: 'lax',
       secure: isHttps,
       path: '/',
-      maxAge: 60 * 60 * 24 * 7,
+      maxAge: CUSTOMER_SESSION_TTL_SECONDS,
     });
 
     return res;

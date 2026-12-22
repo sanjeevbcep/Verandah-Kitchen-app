@@ -9,6 +9,10 @@ export const STAFF_COOKIE_NAME = 'verandah_staff_token';
 export const CUSTOMER_COOKIE_NAME = 'verandah_customer_token';
 export const CUSTOMER_TOKEN_HEADER = 'x-customer-token';
 
+// Diners are automatically logged out after 24 hours; staff stay signed in for 7 days
+export const CUSTOMER_SESSION_TTL_SECONDS = 60 * 60 * 24;
+export const STAFF_SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
+
 export interface StaffTokenPayload {
   kind: 'staff';
   staffId: string;
