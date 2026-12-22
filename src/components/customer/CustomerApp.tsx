@@ -142,7 +142,16 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
       const rawList = window.localStorage.getItem(SAVED_DINERS_KEY);
       if (rawList) {
         const parsed = JSON.parse(rawList) as SavedDinerIdentity[];
-        if (Array.isArray(parsed)) setSavedDiners(parsed);
+        if (Array.isArray(parsed)) {
+          // Drop any stale phone-free guest entries from older sessions
+          const clean = parsed.filter(
+            (d) => d.phone && !d.phone.startsWith('guest-') && !d.phone.startsWith('deleted-')
+          );
+          setSavedDiners(clean);
+          if (clean.length !== parsed.length) {
+            window.localStorage.setItem(SAVED_DINERS_KEY, JSON.stringify(clean));
+          }
+        }
       }
     } catch {
       // ignore storage restrictions
@@ -157,6 +166,10 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
       window.sessionStorage.setItem(TOKEN_STORAGE_KEY, identity.token);
     } catch {
       // ignore
+    }
+    // Only cache OTP-verified diners in localStorage; keep phone-free guests scoped to this tab only
+    if (identity.phone.startsWith('guest-') || identity.phone.startsWith('deleted-')) {
+      return;
     }
     setSavedDiners((prev) => {
       const next = [identity, ...prev.filter((d) => d.customerId !== identity.customerId)].slice(0, 6);
@@ -510,15 +523,65 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
     addToast('info', `Switched diner to ${diner.name}`);
   };
 
-  const handleSignOutCurrent = () => {
-    setToken(null);
+  const handleSignOutCurrent = useCallback(async (clearSavedCustomerId?: string) => {
     try {
-      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      await fetch('/api/auth/customer/logout', { method: 'POST' });
     } catch {
       // ignore
     }
+    setToken(null);
+    try {
+      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.sessionStorage.removeItem(`${LAST_SESSION_PREFIX}${tableNumber}`);
+    } catch {
+      // ignore
+    }
+    if (clearSavedCustomerId) {
+      setSavedDiners((prev) => {
+        const next = prev.filter((d) => d.customerId !== clearSavedCustomerId);
+        try {
+          window.localStorage.setItem(SAVED_DINERS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+    setState((prev) => (prev ? { ...prev, customer: null, cartItems: [] } : prev));
     setSwitchModalOpen(false);
     setAddingNewDiner(false);
+    setLoginStep('phone');
+    setUseHostOtpLogin(false);
+    setAuthError(null);
+    setJoinError(null);
+    setOtpInput('');
+    setPhoneInput('');
+    setJoinCodeInput('');
+    setGuestNameInput('');
+  }, [tableNumber]);
+
+  const handleDownloadBill = (bill: BillDTO) => {
+    const restName = state?.restaurant.name || 'The Verandah Kitchen';
+    const curr = state?.restaurant.currencySymbol || '₹';
+    const rowsHtml = (bill.items ?? [])
+      .map(
+        (it) =>
+          `<tr>
+            <td style="padding:8px;border-bottom:1px solid #e8e0d2">${it.dishName}<br><small style="color:#666">#${it.orderNumber} · ${it.dinerName}</small></td>
+            <td style="padding:8px;border-bottom:1px solid #e8e0d2;text-align:center">${it.quantity}</td>
+            <td style="padding:8px;border-bottom:1px solid #e8e0d2;text-align:right">${formatCurrency(it.unitPrice, curr)}</td>
+            <td style="padding:8px;border-bottom:1px solid #e8e0d2;text-align:right;font-weight:600">${formatCurrency(it.lineTotal, curr)}</td>
+          </tr>`
+      )
+      .join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${bill.billNumber} - Table ${bill.tableNumber}</title></head><body style="font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:20px;color:#1c2420;background:#faf7f2"><div style="background:#fff;border:1px solid #e8e0d2;border-radius:16px;padding:24px"><h1 style="margin:0;color:#1b4332;font-family:Georgia,serif">${restName}</h1><p style="margin:4px 0 16px;color:#666;font-size:13px">${bill.billNumber} · Table ${bill.tableNumber} · ${formatDateTime(bill.closedAt)}</p><table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="background:#f3eee5;text-align:left"><th style="padding:8px">Dish</th><th style="padding:8px;text-align:center">Qty</th><th style="padding:8px;text-align:right">Rate</th><th style="padding:8px;text-align:right">Amount</th></tr></thead><tbody>${rowsHtml}</tbody></table><div style="margin-top:16px;font-size:14px;line-height:1.9"><div style="display:flex;justify-content:space-between"><span>Subtotal (${bill.itemCount} items)</span><span>${formatCurrency(bill.subtotal, curr)}</span></div><div style="display:flex;justify-content:space-between"><span>CGST (${bill.cgstRate}%)</span><span>${formatCurrency(bill.cgstAmount, curr)}</span></div><div style="display:flex;justify-content:space-between"><span>SGST (${bill.sgstRate}%)</span><span>${formatCurrency(bill.sgstAmount, curr)}</span></div><div style="display:flex;justify-content:space-between;border-top:2px solid #1b4332;margin-top:8px;padding-top:8px;font-size:18px;font-weight:700;color:#1b4332"><span>Grand Total</span><span>${formatCurrency(bill.totalAmount, curr)}</span></div></div><p style="margin-top:18px;font-size:12px;color:#1b4332;text-align:center">Thank you for dining with us!</p></div></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${bill.billNumber}-table-${bill.tableNumber}.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Computed values
@@ -708,23 +771,27 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
 
               <div className="mt-5 flex flex-col gap-2">
                 <button
+                  onClick={() => handleDownloadBill(bill)}
+                  className="btn-secondary w-full"
+                >
+                  Download Bill
+                </button>
+                <button
                   onClick={() => window.print()}
                   className="btn-secondary w-full"
                 >
-                  Print / Save Receipt
+                  Print / Save PDF
                 </button>
                 <button
                   onClick={() => {
                     setDismissedClosedBillId(bill.id);
-                    try {
-                      window.sessionStorage.removeItem(`${LAST_SESSION_PREFIX}${tableNumber}`);
-                    } catch {
-                      // ignore
-                    }
+                    // Log out completely (clear HTTP-only cookie + sessionStorage + saved token)
+                    // so starting a fresh session ALWAYS requires a new Phone + OTP login
+                    handleSignOutCurrent(state.customer?.id);
                   }}
                   className="btn-primary w-full"
                 >
-                  Start Fresh Dining Session
+                  Done &amp; Sign Out
                 </button>
               </div>
             </div>
@@ -977,13 +1044,15 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
               </button>
             )}
 
-            {!addingNewDiner && savedDiners.length > 0 && (
+            {!addingNewDiner && savedDiners.filter((d) => d.phone && !d.phone.startsWith('guest-') && !d.phone.startsWith('deleted-')).length > 0 && (
               <div className="mt-6 border-t border-cream-200 pt-4">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
                   Quick Switch Diner
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {savedDiners.map((d) => (
+                  {savedDiners
+                    .filter((d) => d.phone && !d.phone.startsWith('guest-') && !d.phone.startsWith('deleted-'))
+                    .map((d) => (
                     <button
                       key={d.customerId}
                       type="button"
@@ -1006,7 +1075,38 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
     );
   }
 
-  // Signed in, table has NO active session -> button to start session as Host
+  const isGuestToken =
+    state.customer.phone.startsWith('guest-') || state.customer.phone.startsWith('deleted-');
+
+  // If table session was closed and the customer is a guest (no-OTP) token,
+  // log them out immediately so they MUST use Phone + OTP to start a new table session.
+  if (!state.activeSession && isGuestToken) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-cream-100 p-4">
+        <div className="card w-full max-w-md p-6 text-center shadow-card">
+          <div className="mx-auto w-fit">
+            <BrandMark size="lg" />
+          </div>
+          <h1 className="mt-4 font-serif text-2xl font-semibold text-forest-900">
+            Session Ended
+          </h1>
+          <p className="mt-2 text-sm text-stone-600">
+            Your previous dining session at {state.table.label} has been closed. To start a new
+            table session, please sign in with your phone number and OTP.
+          </p>
+          <button
+            onClick={() => handleSignOutCurrent(state.customer?.id)}
+            className="btn-primary mt-6 w-full py-3"
+          >
+            Sign In with Phone &amp; OTP
+          </button>
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
+  // Signed in with verified OTP, table has NO active session -> button to start session as Host
   if (!state.activeSession) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-cream-100 p-4">
@@ -1047,8 +1147,72 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
             setUseHostOtpLogin(false);
             setLoginStep('phone');
           }}
-          onSignOut={handleSignOutCurrent}
+          onSignOut={() => handleSignOutCurrent(state.customer?.id)}
         />
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
+
+  // If a guest from an old closed table scans a different ACTIVE table, prompt fresh code join
+  if (!state.activeSession.isMember && isGuestToken) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-cream-100 p-4">
+        <div className="card w-full max-w-md p-6 shadow-card">
+          <div className="text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-forest-700 text-cream-50">
+              <KeyRound className="h-6 w-6 text-brass-200" />
+            </div>
+            <h1 className="mt-4 font-serif text-2xl font-semibold text-forest-900">
+              Join {state.table.label}
+            </h1>
+            <p className="mt-1.5 text-sm text-stone-600">
+              Your previous table session ended. Enter your name and the 4-digit code from{' '}
+              <strong>{state.activeSession.hostName}</strong> to join this table.
+            </p>
+          </div>
+          <form onSubmit={handleJoinAsGuest} className="mt-6 space-y-4">
+            <input
+              type="text"
+              required
+              minLength={2}
+              maxLength={60}
+              value={guestNameInput}
+              onChange={(e) => setGuestNameInput(e.target.value)}
+              placeholder="Your Name"
+              className="input-field"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              required
+              value={joinCodeInput}
+              onChange={(e) => setJoinCodeInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
+              placeholder="••••"
+              className="input-field py-3.5 text-center font-mono text-3xl font-bold tracking-[0.5em] text-forest-900"
+            />
+            {joinError && (
+              <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs text-rose-700">
+                {joinError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={joinBusy || guestNameInput.trim().length < 2 || joinCodeInput.length !== 4}
+              className="btn-primary w-full py-3"
+            >
+              {joinBusy ? 'Joining…' : 'Join Shared Table'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSignOutCurrent(state.customer?.id)}
+              className="w-full text-center text-xs font-medium text-forest-700 hover:underline"
+            >
+              Or sign in with Phone &amp; OTP
+            </button>
+          </form>
+        </div>
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>
     );
@@ -1122,7 +1286,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
             setUseHostOtpLogin(false);
             setLoginStep('phone');
           }}
-          onSignOut={handleSignOutCurrent}
+          onSignOut={() => handleSignOutCurrent(state.customer?.id)}
         />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </div>
@@ -1686,7 +1850,7 @@ export function CustomerApp({ tableNumber }: { tableNumber: number }) {
           setUseHostOtpLogin(false);
           setLoginStep('phone');
         }}
-        onSignOut={handleSignOutCurrent}
+        onSignOut={() => handleSignOutCurrent(state.customer?.id)}
       />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
@@ -1763,7 +1927,7 @@ function SwitchDinerModal({
             <UserPlus className="h-4 w-4" />
             Add / Sign In Another Diner
           </button>
-          <button onClick={onSignOut} className="btn-secondary w-full py-2 text-xs">
+          <button onClick={() => onSignOut()} className="btn-secondary w-full py-2 text-xs">
             Sign Out This Tab
           </button>
         </div>

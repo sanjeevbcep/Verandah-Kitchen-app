@@ -16,6 +16,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Please sign in with OTP first' }, { status: 401 });
     }
 
+    // Security rule: guest (no-OTP) or anonymized tokens cannot start a new table session as Host
+    if (customer.phone.startsWith('guest-') || customer.phone.startsWith('deleted-')) {
+      return NextResponse.json(
+        {
+          error: 'Please sign in with your phone number and OTP to start a new table session.',
+          requiresOtpLogin: true,
+        },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const parsed = schema.safeParse(body);
     if (!parsed.success) {
